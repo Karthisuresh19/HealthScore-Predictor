@@ -4,6 +4,38 @@ Predicting the outcome of San Francisco restaurant health inspections (**Pass**,
 
 The full write-up is in [`notebooks/Process_Notebook.ipynb`](notebooks/Process_Notebook.ipynb). The slides and report are `Team06_DSWP.pptx` and `Team06_DSWP.pdf`.
 
+
+## My contribution
+
+This is a team project of 3 members. I was responsible for data cleaning, final modelling and the project write-up. The backend and dashboard were built by teammates.
+
+### Data cleaning and merging (`notebooks/Data_cleaning_final.ipynb`)
+- Cleaned the 2020–2023 and 2024–present DataSF inspection datasets, which have different column schemas, and merged them into one dataset. Including the older years increased the number of rare-class examples.
+- Imputed missing values, removed duplicates and redundant geographic columns, and mapped inspections to San Francisco neighbourhoods using the DataSF ZIP-code crosswalk.
+- Ran the exploratory analysis. It showed that static attributes such as violation count and violation code were weak predictors, while past outcomes carried most of the signal.
+
+### Feature engineering and final modelling (`notebooks/Model/XGBoost_RF_training_final.ipynb`)
+- Built history features from each restaurant's earlier inspections: the majority outcome of the last 3 inspections, the average violation count over the last 3, days since the last inspection, and a first-inspection flag.
+- Used a **time-based 70/30 split** (train on earlier inspections, test on later ones) to avoid the leakage that inflated scores under a random split.
+- Compared Random Forest, XGBoost and KNN, with class weights, undersampling, SMOTE and randomized search scored on F1 for Closure, the rarest class.
+- Selected a **Random Forest** with tuned class weights. On 19,652 test inspections it reached:
+  - **0.96 precision / 0.51 F1** on Conditional Pass
+  - **0.83 precision / 0.38 F1** on Closure
+  - **0.62 macro F1** and 0.94 accuracy
+
+  This beat the best XGBoost, which reached 0.47 precision and 0.33 F1 on Closure.
+- Analysed decision thresholds for the precision/recall trade-off on Closure, and feature importance.
+- Saved the final model and metrics, which the backend uses.
+
+### Earlier experiments
+- `notebooks/DataCleaning/imputeNullValuev1.1.ipynb`: the first null-imputation work, with quick baseline models.
+- `notebooks/Model/RandomForest_KNN_Train.ipynb`: Random Forest and KNN for the earlier pass/fail formulation, trained on the original, SMOTE and GAN-augmented training sets.
+
+### Write-up and documentation
+- Wrote the project's process notebook (`notebooks/Process_Notebook.ipynb`), covering motivation, related work, EDA findings, modelling choices, evaluation strategy, results and limitations.
+- Cleaned up the repository: removed duplicate notebooks and data, and fixed broken file paths and requirements. I also wrote the project README and the notebooks guide.
+
+
 ## Overview
 
 Health inspections are usually reactive: they happen on a schedule or after a complaint. This project asks whether a model can flag restaurants likely to receive a bad outcome at their next inspection, as a second opinion for inspectors.
