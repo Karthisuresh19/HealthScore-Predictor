@@ -12,9 +12,9 @@ python-dateutil
 matplotlib
 seaborn
 scikit-learn
-jupyter
-os
-seaborn
-imblearn
+xgboost
+joblib
+imbalanced-learn
 torch
 googlemaps
+jupyter

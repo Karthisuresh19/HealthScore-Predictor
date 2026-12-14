@@ -1,202 +1,171 @@
 # HealthScore-Predictor
 
-A predictive data-driven framework to forecast restaurant health inspection scores and identify establishments at higher risk of violations using machine learning models.
+Predicting the outcome of San Francisco restaurant health inspections (**Pass**, **Conditional Pass** or **Closure**) from each restaurant's inspection history, with a web dashboard for inspectors and customers.
+
+The full write-up is in [`notebooks/Process_Notebook.ipynb`](notebooks/Process_Notebook.ipynb). The slides and report are `Team06_DSWP.pptx` and `Team06_DSWP.pdf`.
 
 ## Overview
 
-This project leverages the San Francisco Health Inspection Scores (2024-current) dataset combined with Google restaurant data to build predictive models that can forecast inspection outcomes and help identify restaurants at risk of health violations. By integrating official inspection records with public review data, the system aims to provide early warnings and insights into restaurant health compliance.
+Health inspections are usually reactive: they happen on a schedule or after a complaint. This project asks whether a model can flag restaurants likely to receive a bad outcome at their next inspection, as a second opinion for inspectors.
 
-## Problem Statement
+The target is the categorical inspection outcome rather than a numerical score, because that matches the decision inspectors actually make. The main difficulties are:
 
-Health inspections are typically reactive, conducted periodically or in response to complaints. This project explores whether machine learning models can proactively identify restaurants likely to fail inspections by analyzing historical violation patterns, restaurant characteristics, and public perception metrics.
+- **Imbalanced classes.** About 85% of inspections in the modelling data are Pass. Conditional Pass and Closure are rare.
+- **Temporal structure.** A restaurant's past inspections strongly influence its next one.
+- **Weak static features.** Attributes such as violation count, violation code or inspection type alone did not explain the outcomes.
 
-## Research Hypotheses
+## Data
 
-1. **Violation Patterns**: Restaurants with previous critical violations, lower Google ratings, or specific cuisine categories are more likely to score poorly in future inspections.
+| Source | Used for |
+|---|---|
+| [DataSF](https://datasf.org/) Health Inspection Scores, 2020–2023 and 2024–present | Model training: the core dataset |
+| DataSF Analysis Neighborhoods ↔ ZIP code crosswalk | Mapping inspections to neighbourhoods |
+| Google Places API: ratings, review counts, reviews | **Dashboard only.** Shown next to inspection results in the customer view. Not used by the model. |
 
-2. **Model Performance**: Machine learning models (Random Forest, XGBoost, Gradient Boosting) can outperform traditional statistical baselines in predicting inspection outcomes.
+Each row of the modelling dataset is **one inspection**. The 2020–2023 and 2024–present datasets have different column schemas, so they were cleaned separately and then merged. Including the older years increases the number of rare-class examples.
 
-3. **Review Data Correlation**: Publicly available review data can serve as a proxy for hygiene perception and may correlate with actual inspection results.
+> **About Google Places:** The original plan was to combine Google review data with inspection data and test whether lower ratings predict worse inspections. In the end, the final model uses inspection-history features only. The Google data is matched to restaurants by fuzzy name matching, geographic distance and address normalisation, and is used only for display in the dashboard.
 
-## Key Features
+## Method
 
-### Data Integration
-- **Multi-source Data Fusion**: Combines San Francisco health inspection data with Google Places restaurant information
-- **Advanced Matching Algorithm**: Uses fuzzy string matching, geographic proximity (Haversine distance), and address canonicalization to accurately link datasets
-- **Comprehensive Feature Engineering**: Extracts temporal patterns, violation history, and restaurant characteristics
+### 1. Cleaning and merging
+The team imputed missing values, removed duplicates and redundant geographic columns, aligned the schemas of the two time periods and merged them. See `notebooks/Data_cleaning_final.ipynb`.
 
-### Machine Learning Pipeline
-- **Multiple Model Architectures**: Implements Random Forest, XGBoost, and Gradient Boosting classifiers
-- **Robust Evaluation Framework**: Uses stratified cross-validation and comprehensive metrics (ROC-AUC, precision, recall, F1-score)
-- **Class Imbalance Handling**: Employs class weighting techniques to address imbalanced datasets
-- **Feature Importance Analysis**: Identifies key predictors of health inspection outcomes
+### 2. Exploratory analysis
+The initial assumptions, that violation count or specific violation codes predict outcomes, did not hold up. **Past inspection outcomes carried most of the predictive signal**, so feature engineering focused on history.
 
-### Temporal Analysis
-- **Time-based Validation**: Implements proper temporal splits to prevent data leakage
-- **Trend Detection**: Analyzes patterns in violations over time
-- **Seasonal Effects**: Investigates potential seasonal variations in inspection outcomes
+### 3. Feature engineering
+All engineered features use only earlier inspections of the same restaurant:
 
-## Technical Stack
+- `prev_rating_majority_3`: the most common outcome of the last 3 inspections
+- `avg_violation_count_last_3`: average violation count over the last 3 inspections
+- `days_since_last_inspection`
+- `is_first_inspection`
 
-- **Python 3.x**: Core programming language
-- **Pandas & NumPy**: Data manipulation and numerical computing
-- **Scikit-learn**: Machine learning algorithms and evaluation metrics
-- **XGBoost**: Gradient boosting implementation
-- **Imbalanced-learn**: Resampling techniques for class imbalance
-- **Matplotlib & Seaborn**: Data visualization
-- **FuzzyWuzzy**: Fuzzy string matching for data integration
-- **Geopy**: Geographic distance calculations
+These are combined with one-hot encoded neighbourhood and inspection type. The features are built at the start of `notebooks/Model/XGBoost_RF_training_final.ipynb`, which saves them as `data/clean/model_dataset.csv`.
 
-## Dataset
+### 4. Avoiding leakage
+The first experiments used a random train/test split. Because history features link inspections of the same restaurant, this leaked future information and inflated the scores. The final evaluation uses a **time-based split**: training on earlier inspections and testing on later ones. Scores dropped as a result, but they now reflect real performance.
 
-### San Francisco Health Inspection Data
-- Source: San Francisco Department of Public Health
-- Time Period: 2024-current
-- Features: Inspection dates, violation types, risk categories, scores
+### 5. Modelling
+All modelling and results are in [`notebooks/Model/XGBoost_RF_training_final.ipynb`](notebooks/Model/XGBoost_RF_training_final.ipynb). The other model notebooks are earlier tests.
 
-### Google Places Data
-- Restaurant names, addresses, locations
-- User ratings and review counts
-- Business categories and attributes
-
-## Installation
-
-```bash
-# Clone the repository
-git clone https://github.com/LkNeha/HealthScore-Predictor.git
-cd HealthScore-Predictor
-
-# Install required packages
-pip install -r requirement.txt
-```
-
-## Project Structure
-
-```
-HealthScore-Predictor/
-│
-├── data/                  # Raw and processed data files
-├── notebooks/             # Jupyter notebooks for analysis
-├── backend/               # Backend API and server code
-├── dashboardv1/           # Dashboard application files
-├── main.ipynb            # Main analysis notebook
-├── requirement.txt       # Project dependencies
-└── README.md            # Project documentation
-```
-
-## Usage
-
-### Data Preparation
-
-The project includes sophisticated data matching algorithms to combine health inspection records with Google restaurant data:
-
-```python
-# Example: Loading and matching datasets
-# The matching process uses:
-# 1. Fuzzy string matching for restaurant names
-# 2. Geographic proximity (Haversine distance)
-# 3. Address canonicalization
-```
-
-### Model Training
-
-Multiple machine learning models are trained and evaluated:
-
-```python
-# Models implemented:
-# - Random Forest Classifier
-# - XGBoost Classifier
-# - Gradient Boosting Classifier
-```
-
-### Evaluation
-
-Comprehensive evaluation metrics are used to assess model performance:
-- ROC-AUC scores and curves
-- Precision, Recall, F1-score
-- Confusion matrices
-- Feature importance rankings
-
-## Methodology
-
-### 1. Data Collection & Integration
-- Merge health inspection records with Google restaurant data
-- Handle missing values and data quality issues
-- Create unified restaurant identifier
-
-### 2. Feature Engineering
-- **Temporal Features**: Days since last inspection, inspection frequency
-- **Violation History**: Count and types of previous violations
-- **Restaurant Attributes**: Cuisine type, location, ratings
-- **Risk Indicators**: Critical violation flags, compliance patterns
-
-### 3. Addressing Data Challenges
-- **Temporal Leakage Prevention**: Strict time-based train/test splits
-- **Class Imbalance**: Class weight adjustment and resampling strategies
-- **Feature Selection**: Recursive feature elimination and importance analysis
-
-### 4. Model Development
-- Baseline model establishment
-- Hyperparameter tuning using grid search
-- Cross-validation for robust performance estimates
-- Ensemble methods for improved predictions
-
-### 5. Evaluation & Interpretation
-- Multi-metric performance assessment
-- Feature importance visualization
-- Error analysis and model interpretation
-- Comparative analysis across models
+- **Split:** the data is sorted by inspection date. The first 70% is used for training (45,852 inspections) and the last 30% for testing (19,652). Every model below is evaluated on this same test set.
+- **Models:** XGBoost, Random Forest and KNN.
+- **Imbalance strategies:** class weights, random undersampling of Pass and SMOTE oversampling.
+- **Tuning:** randomized search, scored on F1 for Closure.
+- **Model selection:** based on F1 for Conditional Pass and Closure rather than overall accuracy. A model that always predicts Pass would already score about 92% accuracy on the test set.
 
 ## Results
 
-The models demonstrate the feasibility of predicting restaurant health inspection outcomes using historical data and public information. Key findings include:
+### Final models (time-based test set, 19,652 inspections)
 
-- Identification of most predictive features for health violations
-- Comparison of model performance across different algorithms
-- Insights into patterns that precede poor inspection results
-- Practical applicability for regulatory agencies and restaurant management
+| Model | Conditional Pass<br>precision / recall / F1 | Closure<br>precision / recall / F1 | Macro F1 | Accuracy | Weighted ROC-AUC |
+|---|---|---|---|---|---|
+| **Random Forest (chosen)** | 0.96 / 0.35 / **0.51** | 0.83 / 0.24 / **0.38** | **0.62** | **0.94** | 0.69 |
+| XGBoost (tuned, Pass undersampled) | 0.66 / 0.39 / 0.49 | 0.47 / 0.25 / 0.33 | 0.59 | 0.93 | 0.70 |
 
-## Challenges Addressed
+- **Random Forest settings:** `n_estimators=200`, `min_samples_leaf=10`, `max_features='sqrt'`, `class_weight={0:1, 1:2, 2:4}`.
+- **XGBoost settings:** `max_depth=8`, `learning_rate=0.01`, `n_estimators=200`, `subsample=0.6`, `colsample_bytree=0.6`, trained with Pass undersampled to 10,000 examples.
 
-### Data Leakage
-Implemented strict temporal validation to ensure models only use information available at prediction time, preventing unrealistic performance estimates.
+**Why Random Forest:** both models catch about the same share of risky inspections (similar recall). But Random Forest is far more often right when it raises a flag: Closure precision is 0.83 against 0.47, and Conditional Pass precision is 0.96 against 0.66. That gives it the better F1 on both minority classes.
 
-### Class Imbalance
-The dataset exhibits significant imbalance between passing and failing restaurants. Applied class weighting to ensure models learn from minority class examples.
+### What the experiments showed
+Closure F1 on the same test set, for each attempt:
 
-### Data Quality
-Restaurant names and addresses often have inconsistencies. Developed robust matching algorithms using multiple signals (name similarity, geographic proximity, address normalization).
+| Experiment | Closure F1 | Finding |
+|---|---|---|
+| XGBoost baseline | 0.21 | |
+| XGBoost with balanced class weights | 0.15 | Class weights alone made it worse |
+| XGBoost tuned, class weights `{1:3, 2:9}` | 0.21 | Tuning didn't help |
+| XGBoost tuned, Pass undersampled | 0.33 | Undersampling was what helped XGBoost |
+| Random Forest baseline | 0.23 | |
+| Random Forest, `class_weight='balanced'` | 0.18 | Fully balanced weights overcorrected |
+| **Random Forest tuned, moderate weights `{1:2, 2:4}`** | **0.38** | Biggest single improvement |
+| Random Forest tuned, Pass undersampled | 0.39 | About the same as weights, so not needed |
+| SMOTE + Pass undersampling (RF and XGBoost) | 0.18–0.19 | Synthetic samples didn't help |
+| KNN on the same SMOTE data | 0.09 | Poor; overall accuracy fell to 0.71 |
+| Adding violation codes as features | 0.39 (RF) | No real gain with simple encoding; proper NLP might help |
 
-## Future Enhancements
+**Decision threshold:** lowering or raising the probability cutoff for Closure trades precision against recall. For both models, the best Closure F1 is about 0.39, at a threshold of about 0.68. The threshold can be set to suit the use case, for example favouring recall if missing a closure is costly.
 
-- [ ] Incorporate additional data sources (weather, foot traffic, nearby construction)
-- [ ] Develop time-series forecasting for inspection scheduling
-- [ ] Create interactive dashboard for visualization
-- [ ] Implement deep learning models for pattern recognition
-- [ ] Add explainability features (SHAP values, LIME)
-- [ ] Deploy as web application for real-time predictions
+### Interpretation
+- When the model flags a Conditional Pass or Closure, it is usually right: precision is high.
+- It misses most risky inspections, especially closures: recall is low.
+- Weighted ROC-AUC is only about 0.69, so ranking restaurants by risk is modest.
+- Feature importance is dominated by `prev_rating_majority_3`. The model mainly learns that past outcomes repeat, which is a temporal correlation rather than a causal explanation.
 
-## Contributing
+## Limitations and future work
+- Closures are still under-detected.
+- Performance depends on the dataset being kept up to date with new inspections.
+- Merging datasets with inconsistent schemas was error-prone. A single consistent source would help.
+- The violation description text was not used. NLP on it could add signal.
+- Operational or environmental features could be explored.
 
-Contributions are welcome! Please feel free to submit a Pull Request. For major changes, please open an issue first to discuss proposed changes.
+## Application
+
+| Part | Stack | Purpose |
+|---|---|---|
+| `backend/` | FastAPI, scikit-learn, XGBoost | Serves predictions and data to the dashboard |
+| `dashboardv1/` | React, Recharts, Leaflet | **Inspector view:** historical data to prioritise high-risk restaurants. **Customer view:** pick a neighbourhood and see recent inspection history alongside Google ratings. |
+
+## Project structure
+
+```
+HealthScore-Predictor/
+├── data/
+│   ├── raw/                 # Original DataSF and Google Places downloads
+│   ├── clean/               # Cleaned and merged data; model_dataset.csv is the final modelling set
+│   │   ├── encoded/         # Encoded dataset (early pass/fail tests)
+│   │   └── train/ val/ test/  # Splits incl. SMOTE and GAN training sets (early pass/fail tests)
+│   └── processed/
+├── notebooks/               # See notebooks/README.md for what each notebook does
+├── backend/                 # FastAPI server and saved models
+├── dashboardv1/             # React dashboard
+├── requirement.txt          # Python packages for the notebooks
+├── Team06_DSWP.pdf / .pptx  # Report and presentation
+└── README.md
+```
+
+## Setup
+
+### Notebooks
+```bash
+git clone https://github.com/LkNeha/HealthScore-Predictor.git
+cd HealthScore-Predictor
+python -m venv .venv
+.venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -r requirement.txt
+```
+
+To reproduce the results, run `Data_cleaning_final` → `Model/XGBoost_RF_training_final` → `Process_Notebook`. These use relative paths and work as they are; see `notebooks/README.md` for details. Some of the earlier test notebooks contain absolute paths from team members' machines, and that file lists them.
+
+### Backend
+```bash
+cd backend
+pip install -r requirements.txt
+uvicorn main:app --reload     # runs on http://localhost:8000
+```
+
+### Dashboard
+```bash
+cd dashboardv1
+npm install
+npm start                     # expects the backend at http://localhost:8000
+```
+
+The dashboard reads the API address from `REACT_APP_API_BASE_URL` in `dashboardv1/.env` and falls back to `http://localhost:8000`.
+
+## Related work
+- Jay Ozer, [*Machine teaching restaurant inspection health scores*](https://medium.com/analytics-vidhya/machine-teaching-restaurant-inspection-health-scores-eb7f2201a964). Uses the same San Francisco data (2016–2019) and runs into similar data-quality issues.
+- Work on risk-based inspection prioritisation, which uses historical inspection data for prediction.
 
 ## Authors
-- **Contributors** - See [contributors](https://github.com/LkNeha/HealthScore-Predictor/graphs/contributors) list
+Team 06. See the [contributors](https://github.com/LkNeha/HealthScore-Predictor/graphs/contributors) list.
 
 ## Acknowledgments
-
-- San Francisco Department of Public Health for providing inspection data
-- Google Places API for restaurant information
-- The data science community for tools and techniques
-
-## License
-
-This project is available for educational and research purposes. Please check with the repository owner for specific licensing information.
-
-## Contact
-
-For questions, suggestions, or collaboration opportunities, please open an issue on this repository.
+- San Francisco Department of Public Health and DataSF for the inspection data
+- Google Places API for restaurant information used in the dashboard
 
 ---
-
-**Note**: This project is developed for educational and research purposes to demonstrate machine learning applications in public health and food safety domains.
+Developed for educational purposes as part of a university course project.
