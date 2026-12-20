@@ -36,7 +36,7 @@ This is a team project of 3 members. I was responsible for data cleaning, final 
 - Cleaned up the repository: removed duplicate notebooks and data, and fixed broken file paths and requirements. I also wrote the project README and the notebooks guide.
 
 
-## Overview
+## START HERE
 
 Health inspections are usually reactive: they happen on a schedule or after a complaint. This project asks whether a model can flag restaurants likely to receive a bad outcome at their next inspection, as a second opinion for inspectors.
 
