@@ -5,6 +5,22 @@ Predicting the outcome of San Francisco restaurant health inspections (**Pass**,
 The full write-up is in [`notebooks/Process_Notebook.ipynb`](notebooks/Process_Notebook.ipynb). The slides and report are `Team06_DSWP.pptx` and `Team06_DSWP.pdf`.
 
 
+## Update (December 2026)
+
+The first scores in this project were too good. The city's 2020 to 2023 file has one row per violation, and we treated each row as one inspection. So "the last 3 inspections" often looked at rows of the same visit and saw its result.
+
+`notebooks/Model/closure_risk_fixed.ipynb` groups the 65,504 rows into 31,728 visits, rebuilds the history features and chooses the model on training data only. It was tested on 9,519 later visits with 254 closures, using only what is known before a visit:
+
+| | Closures found in the riskiest 20% | ROC-AUC |
+|---|---|---|
+| Random order | 20% | 0.50 |
+| **Fixed model, all visits** | **56%** (95% interval 50% to 62%) | **0.74** |
+| Fixed model, routine visits only | 50% (43% to 59%) | 0.71 |
+
+The model is for deciding which restaurants to check first. It can't reliably say yes or no for a single restaurant, because fewer than 3% of visits end in a closure.
+
+The results further down come from the first version.
+
 ## My contribution
 
 This is a team project of 3 members. I was responsible for data cleaning, final modelling and the project write-up. The backend and dashboard were built by teammates.
