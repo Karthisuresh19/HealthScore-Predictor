@@ -1,154 +1,106 @@
 # HealthScore-Predictor
 
-Predicting the outcome of San Francisco restaurant health inspections (**Pass**, **Conditional Pass** or **Closure**) from each restaurant's inspection history, with a web dashboard for inspectors and customers.
+This project ranks San Francisco restaurants by their risk of being closed at a health inspection, so inspectors know where to go first. It comes with a web dashboard for inspectors and customers.
 
-The full write-up is in [`notebooks/Process_Notebook.ipynb`](notebooks/Process_Notebook.ipynb). The slides and report are `Team06_DSWP.pptx` and `Team06_DSWP.pdf`.
+**Main result:** if inspectors visit the 20% of restaurants the model ranks as riskiest, they find **56% of all closures**. Visiting 20% at random would find about 20%. This was tested on 9,519 later visits, using only what is known before each visit.
 
+The final model is in [`notebooks/Model/closure_risk_fixed.ipynb`](notebooks/Model/closure_risk_fixed.ipynb).
 
-## Update (December 2026)
-
-The first scores in this project were too good. The city's 2020 to 2023 file has one row per violation, and we treated each row as one inspection. So "the last 3 inspections" often looked at rows of the same visit and saw its result.
-
-`notebooks/Model/closure_risk_fixed.ipynb` groups the 65,504 rows into 31,728 visits, rebuilds the history features and chooses the model on training data only. It was tested on 9,519 later visits with 254 closures, using only what is known before a visit:
-
-| | Closures found in the riskiest 20% | ROC-AUC |
-|---|---|---|
-| Random order | 20% | 0.50 |
-| **Fixed model, all visits** | **56%** (95% interval 50% to 62%) | **0.74** |
-| Fixed model, routine visits only | 50% (43% to 59%) | 0.71 |
-
-The model is for deciding which restaurants to check first. It can't reliably say yes or no for a single restaurant, because fewer than 3% of visits end in a closure.
-
-The results further down come from the first version.
+> **Correction, December 2026.** The first version of this project reported 0.83 precision on closures. That number was wrong, because of a mistake in how we read the data. This README shows the corrected results, and [What went wrong in the first version](#what-went-wrong-in-the-first-version) explains the mistake. The process notebook, report and slides were written before the correction and still show the old numbers.
 
 ## My contribution
 
 This is a team project of 3 members. I was responsible for data cleaning, final modelling and the project write-up. The backend and dashboard were built by teammates.
 
-### Data cleaning and merging (`notebooks/Data_cleaning_final.ipynb`)
-- Cleaned the 2020–2023 and 2024–present DataSF inspection datasets, which have different column schemas, and merged them into one dataset. Including the older years increased the number of rare-class examples.
-- Imputed missing values, removed duplicates and redundant geographic columns, and mapped inspections to San Francisco neighbourhoods using the DataSF ZIP-code crosswalk.
-- Ran the exploratory analysis. It showed that static attributes such as violation count and violation code were weak predictors, while past outcomes carried most of the signal.
+- **Cleaning and merging** (`notebooks/Data_cleaning_final.ipynb`): merged the 2020–2023 and 2024–present DataSF inspection files, which have different columns, filled missing values, and removed exact duplicates and redundant columns.
+- **Exploratory analysis:** a restaurant's past results said more about its next visit than fixed details such as the violation code.
+- **First models** (`notebooks/Model/XGBoost_RF_training_final.ipynb`): compared Random Forest, XGBoost and KNN with class weights, undersampling, SMOTE and randomized search.
+- **Correction and final model** (`notebooks/Model/closure_risk_fixed.ipynb`): found that many inspections were counted several times, combined the 65,504 rows into 31,728 visits, rebuilt the history features and retrained. With more of each restaurant's history and a tuned Random Forest, the share of closures found in the top 20% rose from 43% to 56%.
+- **Write-up:** the process notebook, this README and the notebooks guide.
 
-### Feature engineering and final modelling (`notebooks/Model/XGBoost_RF_training_final.ipynb`)
-- Built history features from each restaurant's earlier inspections: the majority outcome of the last 3 inspections, the average violation count over the last 3, days since the last inspection, and a first-inspection flag.
-- Used a **time-based 70/30 split** (train on earlier inspections, test on later ones) to avoid the leakage that inflated scores under a random split.
-- Compared Random Forest, XGBoost and KNN, with class weights, undersampling, SMOTE and randomized search scored on F1 for Closure, the rarest class.
-- Selected a **Random Forest** with tuned class weights. On 19,652 test inspections it reached:
-  - **0.96 precision / 0.51 F1** on Conditional Pass
-  - **0.83 precision / 0.38 F1** on Closure
-  - **0.62 macro F1** and 0.94 accuracy
+## Why this project
 
-  This beat the best XGBoost, which reached 0.47 precision and 0.33 F1 on Closure.
-- Analysed decision thresholds for the precision/recall trade-off on Closure, and feature importance.
-- Saved the final model and metrics, which the backend uses.
+Health inspections usually happen on a schedule or after a complaint. An inspector can't be everywhere, so the useful question is which restaurants to visit first.
 
-### Earlier experiments
-- `notebooks/DataCleaning/imputeNullValuev1.1.ipynb`: the first null-imputation work, with quick baseline models.
-- `notebooks/Model/RandomForest_KNN_Train.ipynb`: Random Forest and KNN for the earlier pass/fail formulation, trained on the original, SMOTE and GAN-augmented training sets.
+Three things make it hard:
 
-### Write-up and documentation
-- Wrote the project's process notebook (`notebooks/Process_Notebook.ipynb`), covering motivation, related work, EDA findings, modelling choices, evaluation strategy, results and limitations.
-- Cleaned up the repository: removed duplicate notebooks and data, and fixed broken file paths and requirements. I also wrote the project README and the notebooks guide.
-
-
-## START HERE
-
-Health inspections are usually reactive: they happen on a schedule or after a complaint. This project asks whether a model can flag restaurants likely to receive a bad outcome at their next inspection, as a second opinion for inspectors.
-
-The target is the categorical inspection outcome rather than a numerical score, because that matches the decision inspectors actually make. The main difficulties are:
-
-- **Imbalanced classes.** About 85% of inspections in the modelling data are Pass. Conditional Pass and Closure are rare.
-- **Temporal structure.** A restaurant's past inspections strongly influence its next one.
-- **Weak static features.** Attributes such as violation count, violation code or inspection type alone did not explain the outcomes.
+- **Closures are rare.** Of all visits, 92.8% end in a Pass, 4.5% in a Conditional Pass and 2.7% in a Closure.
+- **Many restaurants have little history.** In 56% of the test visits, the restaurant had 2 earlier visits or fewer.
+- **Fixed details say little.** Knowing the type of violation or the area wasn't enough to explain the outcomes.
 
 ## Data
 
 | Source | Used for |
 |---|---|
-| [DataSF](https://datasf.org/) Health Inspection Scores, 2020–2023 and 2024–present | Model training: the core dataset |
-| DataSF Analysis Neighborhoods ↔ ZIP code crosswalk | Mapping inspections to neighbourhoods |
-| Google Places API: ratings, review counts, reviews | **Dashboard only.** Shown next to inspection results in the customer view. Not used by the model. |
+| [DataSF](https://datasf.org/) Health Inspection Scores, 2020–2023 and 2024–present | Training and testing the model |
+| DataSF Analysis Neighborhoods ↔ ZIP code crosswalk | Neighbourhoods in the first version and the dashboard. The final model doesn't use them |
+| Google Places API: ratings, review counts, reviews | **Dashboard only.** Shown next to inspection results in the customer view |
 
-Each row of the modelling dataset is **one inspection**. The 2020–2023 and 2024–present datasets have different column schemas, so they were cleaned separately and then merged. Including the older years increases the number of rare-class examples.
+The two inspection files are built differently, and this matters. The 2020–2023 file has **one row per violation**, so a visit with 6 violations has 6 rows. The final notebook groups rows with the same name, address and date into one visit: 65,504 rows become **31,728 visits** to 9,617 restaurants, from March 2020 to June 2025.
 
-> **About Google Places:** The original plan was to combine Google review data with inspection data and test whether lower ratings predict worse inspections. In the end, the final model uses inspection-history features only. The Google data is matched to restaurants by fuzzy name matching, geographic distance and address normalisation, and is used only for display in the dashboard.
+> **About Google Places:** the original plan was to test whether low ratings go together with bad inspections. In the end the model uses inspection history only. Google data is matched to restaurants by name, distance and address, and is only displayed in the dashboard.
 
 ## Method
 
-### 1. Cleaning and merging
-The team imputed missing values, removed duplicates and redundant geographic columns, aligned the schemas of the two time periods and merged them. See `notebooks/Data_cleaning_final.ipynb`.
+1. **One row per visit.** Rows are grouped as described above.
+2. **History features.** Each one uses only earlier visits of the same restaurant:
+   - most common result of the last 3 visits
+   - average number of violations in the last 3 visits, and the number at the last visit
+   - days since the last visit, and whether this is the first one
+   - number of earlier visits, closures and conditional passes
 
-### 2. Exploratory analysis
-The initial assumptions, that violation count or specific violation codes predict outcomes, did not hold up. **Past inspection outcomes carried most of the predictive signal**, so feature engineering focused on history.
-
-### 3. Feature engineering
-All engineered features use only earlier inspections of the same restaurant:
-
-- `prev_rating_majority_3`: the most common outcome of the last 3 inspections
-- `avg_violation_count_last_3`: average violation count over the last 3 inspections
-- `days_since_last_inspection`
-- `is_first_inspection`
-
-These are combined with one-hot encoded neighbourhood and inspection type. The features are built at the start of `notebooks/Model/XGBoost_RF_training_final.ipynb`, which saves them as `data/clean/model_dataset.csv`.
-
-### 4. Avoiding leakage
-The first experiments used a random train/test split. Because history features link inspections of the same restaurant, this leaked future information and inflated the scores. The final evaluation uses a **time-based split**: training on earlier inspections and testing on later ones. Scores dropped as a result, but they now reflect real performance.
-
-### 5. Modelling
-All modelling and results are in [`notebooks/Model/XGBoost_RF_training_final.ipynb`](notebooks/Model/XGBoost_RF_training_final.ipynb). The other model notebooks are earlier tests.
-
-- **Split:** the data is sorted by inspection date. The first 70% is used for training (45,852 inspections) and the last 30% for testing (19,652). Every model below is evaluated on this same test set.
-- **Models:** XGBoost, Random Forest and KNN.
-- **Imbalance strategies:** class weights, random undersampling of Pass and SMOTE oversampling.
-- **Tuning:** randomized search, scored on F1 for Closure.
-- **Model selection:** based on F1 for Conditional Pass and Closure rather than overall accuracy. A model that always predicts Pass would already score about 92% accuracy on the test set.
+   The type of visit (routine, complaint, reinspection and so on) is added too, because it's known before the visit.
+3. **Split by time.** The model trains on the first 70% of visits and is tested on the last 30% (9,519 visits from 19 August 2024). This is how it would be used in real life: learn from the past, predict what comes next.
+4. **Choose the model without touching the test data.** Two Random Forests and a logistic regression were compared on the last part of the training data. A Random Forest with `min_samples_leaf=50` came out on top.
+5. **Rank.** The model gives each visit a closure risk. Visits are sorted by that risk, and we count how many real closures fall in the top part of the list.
 
 ## Results
 
-### Final models (time-based test set, 19,652 inspections)
+Tested on 9,519 visits, of which 254 ended in a closure:
 
-| Model | Conditional Pass<br>precision / recall / F1 | Closure<br>precision / recall / F1 | Macro F1 | Accuracy | Weighted ROC-AUC |
-|---|---|---|---|---|---|
-| **Random Forest (chosen)** | 0.96 / 0.35 / **0.51** | 0.83 / 0.24 / **0.38** | **0.62** | **0.94** | 0.69 |
-| XGBoost (tuned, Pass undersampled) | 0.66 / 0.39 / 0.49 | 0.47 / 0.25 / 0.33 | 0.59 | 0.93 | 0.70 |
-
-- **Random Forest settings:** `n_estimators=200`, `min_samples_leaf=10`, `max_features='sqrt'`, `class_weight={0:1, 1:2, 2:4}`.
-- **XGBoost settings:** `max_depth=8`, `learning_rate=0.01`, `n_estimators=200`, `subsample=0.6`, `colsample_bytree=0.6`, trained with Pass undersampled to 10,000 examples.
-
-**Why Random Forest:** both models catch about the same share of risky inspections (similar recall). But Random Forest is far more often right when it raises a flag: Closure precision is 0.83 against 0.47, and Conditional Pass precision is 0.96 against 0.66. That gives it the better F1 on both minority classes.
-
-### What the experiments showed
-Closure F1 on the same test set, for each attempt:
-
-| Experiment | Closure F1 | Finding |
+| Visit the riskiest... | Closures found by the model | At random |
 |---|---|---|
-| XGBoost baseline | 0.21 | |
-| XGBoost with balanced class weights | 0.15 | Class weights alone made it worse |
-| XGBoost tuned, class weights `{1:3, 2:9}` | 0.21 | Tuning didn't help |
-| XGBoost tuned, Pass undersampled | 0.33 | Undersampling was what helped XGBoost |
-| Random Forest baseline | 0.23 | |
-| Random Forest, `class_weight='balanced'` | 0.18 | Fully balanced weights overcorrected |
-| **Random Forest tuned, moderate weights `{1:2, 2:4}`** | **0.38** | Biggest single improvement |
-| Random Forest tuned, Pass undersampled | 0.39 | About the same as weights, so not needed |
-| SMOTE + Pass undersampling (RF and XGBoost) | 0.18–0.19 | Synthetic samples didn't help |
-| KNN on the same SMOTE data | 0.09 | Poor; overall accuracy fell to 0.71 |
-| Adding violation codes as features | 0.39 (RF) | No real gain with simple encoding; proper NLP might help |
+| 5% | 22% | 5% |
+| 10% | 37% | 10% |
+| **20%** | **56%** | **20%** |
+| 30% | 64% | 30% |
+| 50% | 84% | 50% |
 
-**Decision threshold:** lowering or raising the probability cutoff for Closure trades precision against recall. For both models, the best Closure F1 is about 0.39, at a threshold of about 0.68. The threshold can be set to suit the use case, for example favouring recall if missing a closure is costly.
+- **How sure is the 56%?** With 254 closures, the 95% interval is 50% to 62%. Repeating the training with 10 random seeds gives 54% to 56%.
+- **ROC-AUC is 0.74.** If you pick one visit that ended in a closure and one that didn't, the model ranks the closure higher 74% of the time. Guessing gives 50%.
+- **Routine visits only:** 50% of closures in the top 20% (interval 43% to 59%), ROC-AUC 0.71. This is the harder and fairer test, because a complaint is already a warning by itself.
+- **What the improvements added:** the first version's features and settings find 43% on the same corrected data.
 
-### Interpretation
-- When the model flags a Conditional Pass or Closure, it is usually right: precision is high.
-- It misses most risky inspections, especially closures: recall is low.
-- Weighted ROC-AUC is only about 0.69, so ranking restaurants by risk is modest.
-- Feature importance is dominated by `prev_rating_majority_3`. The model mainly learns that past outcomes repeat, which is a temporal correlation rather than a causal explanation.
+### What the results mean
 
-## Limitations and future work
-- Closures are still under-detected.
-- Performance depends on the dataset being kept up to date with new inspections.
-- Merging datasets with inconsistent schemas was error-prone. A single consistent source would help.
-- The violation description text was not used. NLP on it could add signal.
-- Operational or environmental features could be explored.
+**The model is good at ordering.** A restaurant in the top 20% is about 5 times as likely to be closed as one in the rest (7.4% against 1.5%). An inspector who follows the list finds more than half of the closures in a fifth of the visits.
+
+**It can't tell you that one particular restaurant will be closed.** Even in the top 20%, about 93 of 100 visits don't end in a closure. High risk means "go here first", not "this place will fail".
+
+**Accuracy is the wrong score here.** Always answering "Pass" would be right 93% of the time and find no closures. That's why the results count closures found.
+
+**The data limits how much better this can get:**
+- About half of the closures in the test data (51%) were at restaurants with no earlier closure or conditional pass, and 20% were at restaurants on their first visit. The model learns from history, and here there was no warning in it.
+- The records say what happened at past visits. They don't say what changed since, such as a new cook, a broken fridge or pests.
+- With so few closures there isn't much to learn from.
+
+**What the model relies on most** is the number of earlier closures, followed by the type of visit and the recent number of violations. Restaurants that were closed before were closed again in 10% of their test visits, compared with 2% for the others. This is a pattern, and it doesn't explain why a restaurant gets closed.
+
+## What went wrong in the first version
+
+The first version treated every row as one inspection. For 2020–2023 that meant a visit with 6 violations looked like 6 inspections on the same day, all with the same result. When the model looked at "the last 3 inspections", it was often looking at **the visit it was supposed to predict**, so it already saw the answer.
+
+That's why closures looked easy to predict: 0.83 precision, 0.24 recall and 0.38 F1. Splitting the data by time didn't prevent it, because the repeated rows sat next to each other on the same date. Removing duplicates didn't either, because the rows weren't exact copies: each one listed a different violation.
+
+All scores in `XGBoost_RF_training_final.ipynb` are affected, including the comparison of Random Forest, XGBoost and KNN. The notebook stays in the repository as a record of the first version.
+
+## Limitations and next steps
+
+- The dashboard still runs the first version's saved models. The corrected model isn't connected to it yet.
+- A closure is only recorded when an inspector visits, so the model learns from where inspectors went. The test shows how well it orders visits that did happen.
+- Restaurants are matched by name and address. A new name or a different spelling starts a new history.
+- The text of the violation descriptions isn't used yet and could add information.
+- Outside data such as complaints, ownership changes or building age might give a warning where history can't.
 
 ## Application
 
@@ -163,7 +115,7 @@ Closure F1 on the same test set, for each attempt:
 HealthScore-Predictor/
 ├── data/
 │   ├── raw/                 # Original DataSF and Google Places downloads
-│   ├── clean/               # Cleaned and merged data; model_dataset.csv is the final modelling set
+│   ├── clean/               # Cleaned and merged data; Merged_non_null_dataset.csv feeds the final model
 │   │   ├── encoded/         # Encoded dataset (early pass/fail tests)
 │   │   └── train/ val/ test/  # Splits incl. SMOTE and GAN training sets (early pass/fail tests)
 │   └── processed/
@@ -179,14 +131,16 @@ HealthScore-Predictor/
 
 ### Notebooks
 ```bash
-git clone https://github.com/LkNeha/HealthScore-Predictor.git
+git clone https://github.com/Karthisuresh19/HealthScore-Predictor.git
 cd HealthScore-Predictor
 python -m venv .venv
 .venv\Scripts\activate        # Windows  (macOS/Linux: source .venv/bin/activate)
 pip install -r requirement.txt
 ```
 
-To reproduce the results, run `Data_cleaning_final` → `Model/XGBoost_RF_training_final` → `Process_Notebook`. These use relative paths and work as they are; see `notebooks/README.md` for details. Some of the earlier test notebooks contain absolute paths from team members' machines, and that file lists them.
+To reproduce the results, run `notebooks/Model/closure_risk_fixed.ipynb`. The cleaned data it needs is already in the repository. The numbers above come from **scikit-learn 1.8.0** (`pip install scikit-learn==1.8.0`). With another version the notebook can pick a slightly different model: 1.9.1 gave 51%, which is still inside the interval.
+
+The other notebooks belong to the first version. See `notebooks/README.md` for what each one does.
 
 ### Backend
 ```bash
